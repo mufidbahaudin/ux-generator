@@ -1,0 +1,145 @@
+"use client";
+import { useState, useEffect, useRef } from "react";
+import sdk from "@stackblitz/sdk";
+import DOMPurify from "dompurify";
+import Navbar from "./components/organisms/Navbar";
+import HistorySidebar from "./components/organisms/HistorySidebar";
+import ModalInfo from "./components/molecules/ModalInfo";
+import DiffView from "./components/organisms/DiffView";
+import Badge from "./components/atoms/Badge";
+import AtomicBadge from "./components/atoms/AtomicBadge";
+import { scanForA11yIssues } from "../utils/a11yChecker";
+
+// ANIMATION STYLES
+const animatedGradient = `
+  @keyframes gradientFlow {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+`;
+
+// FEEDBACK UI
+const RatingStars = ({ rating, onRate, disabled }) => {
+  return (
+    <div className="flex gap-1" title="Rate Code Quality">
+      {[1, 2, 3, 4, 5].map((starIdx) => (
+        <button
+          key={starIdx}
+          onClick={() => !disabled && onRate(starIdx)}
+          className={`text-lg transition-transform ${disabled ? 'cursor-default' : 'hover:scale-125 cursor-pointer'}`}
+        >
+          {starIdx <= rating ? '⭐' : '☆'}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+// ATOMIC CLASSIFIER
+const classifyComponent = (sourceCode) => {
+  if (!sourceCode) return null;
+
+  // 1. Direct Tag Detection
+  const manualTag = sourceCode.match(/<!--\s*Type:\s*(\w+)\s*-->/i);
+  if (manualTag && manualTag[1]) {
+    return manualTag[1].toUpperCase();
+  }
+
+  // 2. Structural Heuristics
+  const normalizedCode = sourceCode.toLowerCase(); 
+
+  // Page Detection
+  const hasDocType = normalizedCode.includes('<html') || normalizedCode.includes('<!doctype');
+  const dummyContent = normalizedCode.includes('lorem ipsum') || normalizedCode.includes('dolor sit amet');
+  const placeholderImages = normalizedCode.includes('placehold.co') || normalizedCode.includes('via.placeholder') || normalizedCode.includes('dummyimage');
+  
+  if (hasDocType) {
+      // Templates usually use placeholders
+      if (dummyContent || placeholderImages) return "TEMPLATE"; 
+      return "PAGE";
+  }
+  
+  // Mixed Structure Detection
+  const containsNav = normalizedCode.includes('<nav');
+  const containsFooter = normalizedCode.includes('<footer');
+  const containsMain = normalizedCode.includes('<main');
+  
+  if ((containsNav && containsFooter) || (containsNav && containsMain) || (containsFooter && containsMain)) {
+     return "TEMPLATE"; 
+  }
+
+  // Organism Traits
+  const looksLikeSidebar = normalizedCode.includes('<aside') || (normalizedCode.includes('h-screen') && (normalizedCode.includes('w-64') || normalizedCode.includes('w-72') || normalizedCode.includes('border-e')));
+  const looksLikeModal = normalizedCode.includes('role="dialog"') || normalizedCode.includes('aria-modal="true"') || (normalizedCode.includes('fixed') && normalizedCode.includes('inset-0'));
+  const explicitSection = normalizedCode.match(/<!--\s*(hero|features|pricing|testimonials|stats|faq|contact|clients|footer|header)\s*-->/i);
+  
+  // Molecule Exceptions
+  const isBreadcrumbNav = normalizedCode.includes('aria-label="breadcrumb"') || normalizedCode.includes('class="breadcrumb"') || (normalizedCode.includes('<ol') && normalizedCode.includes('<li') && normalizedCode.includes('<nav'));
+
+  if (isBreadcrumbNav) return "MOLECULE";
+
+  // Atom Exceptions
+  const singleImgOnly = (normalizedCode.match(/<img/g) || []).length === 1 && 
+                        !normalizedCode.includes('<div') && !normalizedCode.includes('<p') && !normalizedCode.includes('<h3>');
+  
+  if (singleImgOnly) return "ATOM";
+
+  // Organism Check
+  const interactiveCount = (normalizedCode.match(/<(button|input|textarea|select|a)\b/g) || []).length;
+  const isTinyComponent = interactiveCount <= 2 && !normalizedCode.includes('<div') && !normalizedCode.includes('<section') && !normalizedCode.includes('<nav');
+
+  const looksLikeComplexForm = normalizedCode.includes('<form') && 
+                        (normalizedCode.match(/<input/g) || []).length >= 2 && 
+                        (normalizedCode.includes('<h1') || normalizedCode.includes('<h2') || normalizedCode.includes('<h3'));
+
+  if (!isTinyComponent && (containsNav || normalizedCode.includes('<header') || containsFooter || normalizedCode.includes('<section') || normalizedCode.match(/<div[^>]*grid-cols-\d/) || looksLikeSidebar || looksLikeModal || explicitSection || looksLikeComplexForm)) {
+    return "ORGANISM";
+  }
+
+  // Molecule Detection
+  const hasImg = normalizedCode.includes('<img');
+  const hasTitle = /<h[1-6]/.test(normalizedCode);
+  const hasSvg = normalizedCode.includes('<svg') || normalizedCode.includes('<i '); 
+  const cardLayout = normalizedCode.match(/class="[^"]*card[^"]*"/) || 
+                 (normalizedCode.includes('rounded') && (normalizedCode.includes('shadow') || normalizedCode.includes('border')));
+
+  const moleculePattern = normalizedCode.includes('<form') || 
+      (normalizedCode.includes('<input') && normalizedCode.includes('<label')) || 
+      (normalizedCode.includes('<select') && normalizedCode.includes('<label')) ||
+      (normalizedCode.includes('<textarea') && normalizedCode.includes('<label')) ||
+      (normalizedCode.includes('<input') && normalizedCode.includes('<button')) || 
+      (cardLayout && (hasImg || hasTitle)) || 
+      (hasImg && normalizedCode.includes('<button') && hasTitle) ||
+      (hasSvg && (normalizedCode.includes('<p') || normalizedCode.includes('<span')) && (normalizedCode.includes('bg-') || normalizedCode.includes('border'))) ||
+      normalizedCode.includes('role="progressbar"') || 
+      (normalizedCode.includes('animate-spin') && (normalizedCode.includes('loading') || normalizedCode.includes('wait')));
+
+  if (moleculePattern) {
+     return "MOLECULE";
+  }
+
+  // Atom Fallback
+  const complexElements = hasImg || hasTitle || normalizedCode.includes('<ul') || normalizedCode.includes('<table');
+  const pureLoader = (normalizedCode.includes('animate-spin') || normalizedCode.includes('loader')) && !normalizedCode.includes('<p');
+
+  if (pureLoader) return "ATOM";
+
+  if (!complexElements) {
+      if ((normalizedCode.match(/<button/g) || []).length === 1 && !normalizedCode.includes('<input')) return "ATOM"; 
+      if ((normalizedCode.match(/<input/g) || []).length === 1 && !normalizedCode.includes('<form')) return "ATOM"; 
+  }
+
+  if (hasDocType) return "PAGE";
+
+  return "UNKNOWN";
+};
+
+// PRESET PROMPTS
+const SUGGESTED_PROMPTS = [
+  "Atom: Primary Button with Send Icon", 
+  "Molecule: Search Input with Category Dropdown", 
+  "Organism: 3-Column Pricing Table with Highlights", 
+  "Template: Admin Dashboard Layout with Sidebar (Dummy Data)", 
+  "Page: Coffee Shop Landing Page with Hero and Menu" 
+];
