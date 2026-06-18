@@ -48,7 +48,7 @@ export const ATOMIC_SCHEMA = {
     { value: "Timeline",         label: "Timeline" },        // ✨ baru
     { value: "Data Chart",       label: "Data Chart" },      // ✨ baru
     { value: "Comment Section",  label: "Comment Section" }, // ✨ baru
-  ],
+  ], 
   Template: [
     { value: "Dashboard Layout",       label: "Dashboard Layout" },
     { value: "Admin Panel Layout",     label: "Admin Panel Layout" },

@@ -29,7 +29,7 @@ export const getAtomicDetails = (code) => {
   const layoutElementsCount = [hasHeader, hasNav, hasMain, hasFooter, hasAside].filter(Boolean).length;
   // A Navbar usually has both <header> and <nav>. This shouldn't be counted as a full layout unless there's a <main> or 3+ elements.
   const isLayoutStructure = (layoutElementsCount >= 3) || 
-                            (layoutElementsCount === 2 && !((hasHeader && hasNav) || (hasAside && hasNav))) ||
+                            (layoutElementsCount === 2 && !((hasHeader && hasNav) || (hasAside && hasNav) || (hasFooter && hasNav) || (hasFooter && !hasMain))) ||
                             hasGlobalLayoutWrapper || 
                             isCompleteHTMLDocument;
 
